@@ -1,0 +1,1865 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ОБЪЕКТ-09: НОЧНАЯ СМЕНА</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Rubik+Glitch&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #030304;
+            color: #d1d5db;
+            font-family: 'Courier Prime', monospace;
+            overflow: hidden;
+        }
+
+        /* Игровой холст */
+        #gameCanvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            image-rendering: pixelated;
+        }
+
+        /* CRT и VHS эффекты поверх экрана */
+        .crt-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 20;
+            background: 
+                linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.35) 50%),
+                radial-gradient(circle at center, transparent 55%, rgba(0, 0, 0, 0.85) 100%);
+            background-size: 100% 4px, 100% 100%;
+        }
+
+        .vhs-noise {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 21;
+            opacity: 0.04;
+            background-image: repeating-radial-gradient(#fff 0 0.0001%, #000 0 0.0002%);
+            background-size: 100px 100px;
+            animation: vhsShift 0.2s infinite;
+        }
+
+        @keyframes vhsShift {
+            0% { transform: translate(0, 0); }
+            50% { transform: translate(-2px, 1px); }
+            100% { transform: translate(1px, -2px); }
+        }
+
+        .glitch-text {
+            font-family: 'Rubik Glitch', cursive;
+            text-shadow: 2px 0 #ff003c, -2px 0 #00f0ff;
+        }
+
+        /* Пульсация тревоги */
+        .panic-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 19;
+            box-shadow: inset 0 0 120px rgba(180, 0, 0, 0);
+            transition: box-shadow 0.2s ease;
+        }
+
+        /* Мобильные элементы управления */
+        .touch-pad {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Основной игровой экран -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Эффекты старой пленки и виньетка ужаса -->
+    <div id="panicVignette" class="panic-vignette"></div>
+    <div class="crt-overlay"></div>
+    <div id="vhsNoise" class="vhs-noise"></div>
+
+    <!-- Внутриигровой HUD (Интерфейс) -->
+    <div id="hud" class="hidden fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-4 sm:p-6">
+        <!-- Верхняя панель: Камера, Таймер 10:00, Задачи -->
+        <div class="flex justify-between items-start gap-4">
+            <div class="bg-black/70 border border-zinc-800 p-3 rounded backdrop-blur-sm">
+                <div class="flex items-center gap-2 text-red-500 font-bold text-sm sm:text-base">
+                    <span class="w-2.5 h-2.5 rounded-full bg-red-600 animate-ping"></span>
+                    <span>REC // КАМЕРА-НАГРУДНАЯ 09</span>
+                </div>
+                <div id="timerDisplay" class="text-2xl sm:text-4xl font-bold text-zinc-100 tracking-wider mt-1">
+                    10:00
+                </div>
+                <div id="inGameClock" class="text-xs text-zinc-400">
+                    ВРЕМЯ ОБЪЕКТА: 00:00
+                </div>
+            </div>
+
+            <!-- Прогресс предохранителей и подсказки -->
+            <div class="bg-black/70 border border-zinc-800 p-3 rounded backdrop-blur-sm text-right">
+                <div class="text-xs sm:text-sm text-amber-400 font-bold uppercase tracking-wider">
+                    РЕАКТОР: <span id="fuseCount">0</span> / 5 ПРЕДОХРАНИТЕЛЕЙ
+                </div>
+                <div id="objectiveText" class="text-xs text-zinc-300 mt-1 max-w-[220px] sm:max-w-xs">
+                    Найдите 5 предохранителей в отсеках и запустите главный щиток, либо доживите до 06:00.
+                </div>
+                <div id="phaseBadge" class="inline-block mt-2 px-2 py-0.5 text-[10px] bg-zinc-900 border border-zinc-700 text-zinc-400 rounded">
+                    ФАЗА I: ТИШИНА
+                </div>
+            </div>
+        </div>
+
+        <!-- Центральный прицел и контекстная подсказка взаимодействия -->
+        <div class="flex flex-col items-center justify-center my-auto">
+            <div id="crosshair" class="w-1.5 h-1.5 rounded-full bg-white/50 transition-transform duration-150"></div>
+            <div id="interactPrompt" class="hidden mt-3 px-3 py-1 bg-black/85 border border-amber-500/70 text-amber-300 text-xs sm:text-sm rounded shadow-lg">
+                [E] Взаимодействовать
+            </div>
+            <div id="messageToast" class="hidden mt-3 px-4 py-1.5 bg-red-950/80 border border-red-700 text-red-200 text-xs sm:text-sm rounded text-center max-w-md">
+            </div>
+        </div>
+
+        <!-- Нижняя панель: Пульс (ЭКГ), Заряд фонарика, Выносливость -->
+        <div class="flex flex-col sm:flex-row justify-between items-end gap-4">
+            <!-- ЭКГ Монитор -->
+            <div class="bg-black/75 border border-zinc-800 p-2.5 rounded flex items-center gap-3 w-full sm:w-auto">
+                <div>
+                    <div class="text-[10px] text-zinc-400 uppercase">ПУЛЬС ОПЕРАТОРА</div>
+                    <div class="text-lg sm:text-xl font-bold text-emerald-400" id="bpmDisplay">72 <span class="text-xs font-normal">BPM</span></div>
+                </div>
+                <canvas id="ecgCanvas" width="140" height="40" class="border border-zinc-900 bg-black/90 rounded"></canvas>
+            </div>
+
+            <!-- Фонарик и Выносливость -->
+            <div class="bg-black/75 border border-zinc-800 p-3 rounded w-full sm:w-72 space-y-2">
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span id="flashlightStatus" class="text-amber-300 font-bold">ФОНАРИК [F]: ВКЛ</span>
+                        <span id="batteryText">100%</span>
+                    </div>
+                    <div class="w-full h-2 bg-zinc-900 rounded overflow-hidden">
+                        <div id="batteryBar" class="h-full bg-amber-400 transition-all duration-150" style="width: 100%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-zinc-400">ВЫНОСЛИВОСТЬ [SHIFT]</span>
+                        <span id="staminaText">100%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-zinc-900 rounded overflow-hidden">
+                        <div id="staminaBar" class="h-full bg-sky-400 transition-all duration-100" style="width: 100%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Сенсорное управление для мобильных устройств -->
+    <div id="mobileControls" class="hidden fixed inset-0 z-30 pointer-events-none">
+        <!-- Левый джойстик движения -->
+        <div id="moveZone" class="pointer-events-auto touch-pad fixed bottom-6 left-6 w-32 h-32 rounded-full bg-white/5 border border-white/20 flex items-center justify-center">
+            <div id="moveKnob" class="w-12 h-12 rounded-full bg-white/25 border border-white/40"></div>
+        </div>
+        <!-- Правая зона обзора -->
+        <div id="lookZone" class="pointer-events-auto touch-pad fixed top-20 right-0 w-1/2 h-3/5"></div>
+        <!-- Кнопки действий -->
+        <div class="pointer-events-auto fixed bottom-6 right-6 flex flex-col gap-3">
+            <button id="btnMobileInteract" class="p-3.5 rounded-full bg-amber-600/70 border border-amber-400 text-white font-bold text-xs active:scale-95">ДЕЙСТВИЕ</button>
+            <div class="flex gap-3">
+                <button id="btnMobileFlash" class="p-3.5 rounded-full bg-zinc-800/80 border border-zinc-500 text-amber-300 font-bold text-xs active:scale-95">СВЕТ</button>
+                <button id="btnMobileSprint" class="p-3.5 rounded-full bg-zinc-800/80 border border-zinc-500 text-sky-300 font-bold text-xs active:scale-95">БЕГ</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Стартовый экран с предупреждением о скримерах и эпилепсии -->
+    <div id="startScreen" class="fixed inset-0 z-40 bg-black/95 flex items-center justify-center p-4 overflow-y-auto">
+        <div class="max-w-2xl w-full bg-zinc-950 border border-zinc-800 p-6 sm:p-8 rounded-lg shadow-2xl space-y-6">
+            <div class="border-b border-zinc-800 pb-4">
+                <div class="text-xs text-red-500 font-bold tracking-widest uppercase mb-1">СЕКРЕТНЫЙ ПРОТОКОЛ НАБЛЮДЕНИЯ</div>
+                <h1 class="text-3xl sm:text-5xl font-bold text-white glitch-text tracking-wide">ОБЪЕКТ-09: НОЧНАЯ СМЕНА</h1>
+            </div>
+
+            <!-- Предупреждение -->
+            <div class="bg-red-950/30 border border-red-800/80 p-4 rounded text-sm text-red-200 space-y-2">
+                <div class="font-bold text-red-400 flex items-center gap-2">
+                    <span>⚠️ ВНИМАНИЕ: ПСИХОЛОГИЧЕСКИЙ ХОРРОР И СКРИМЕРЫ</span>
+                </div>
+                <p class="text-xs sm:text-sm leading-relaxed">
+                    Игра содержит резкие громкие звуки (генерируемые в реальном времени), внезапные пугающие образы (скримеры), мигающий свет и эффекты глитча. Не рекомендуется лицам с фоточувствительной эпилепсией и заболеваниями сердца. Рекомендуется играть в наушниках в тёмном помещении.
+                </p>
+            </div>
+
+            <!-- Брифинг и управление -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm text-zinc-300">
+                <div class="bg-zinc-900/70 p-4 rounded border border-zinc-800 space-y-2">
+                    <div class="font-bold text-amber-400 uppercase">ЗАДАЧА СМЕНЫ (10 МИНУТ):</div>
+                    <p>Вы заступили на ночное дежурство в подземном комплексе «Объект-09». Питание нестабильно.</p>
+                    <p>Найдите <span class="text-amber-300 font-bold">5 предохранителей</span> и вставьте их в главный генератор, либо просто <span class="text-red-400 font-bold">выживите 10 минут</span> (до 06:00).</p>
+                    <p class="text-zinc-400 italic">Свет фонарика и шум бега привлекают ТО, что бродит в темноте.</p>
+                </div>
+
+                <div class="bg-zinc-900/70 p-4 rounded border border-zinc-800 space-y-1.5">
+                    <div class="font-bold text-sky-400 uppercase">УПРАВЛЕНИЕ:</div>
+                    <div><span class="text-white font-bold">W A S D / Стрелки</span> — Передвижение</div>
+                    <div><span class="text-white font-bold">Мышь</span> — Обзор (клик по экрану для захвата)</div>
+                    <div><span class="text-white font-bold">F</span> — Вкл / Выкл фонарик (экономия + стелс)</div>
+                    <div><span class="text-white font-bold">Shift</span> — Бег (тратит силы и шумит)</div>
+                    <div><span class="text-white font-bold">E / ЛКМ</span> — Взять предмет / Использовать</div>
+                    <div><span class="text-white font-bold">M</span> — Мини-схема бункера (кратко)</div>
+                </div>
+            </div>
+
+            <!-- Выбор режима длительности и кнопка старта -->
+            <div class="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-zinc-800">
+                <label class="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
+                    <input type="checkbox" id="fastModeCheck" class="accent-red-600 w-4 h-4">
+                    <span>Ускоренный режим проверки (2.5 мин вместо 10 мин)</span>
+                </label>
+
+                <button id="startBtn" class="w-full sm:w-auto px-6 py-3.5 bg-red-700 hover:bg-red-600 text-white font-bold rounded shadow-lg shadow-red-900/40 transition transform active:scale-95 tracking-wider">
+                    НАЧАТЬ СМЕНУ (ВКЛЮЧИТЬ ЗВУК)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Экран окончания игры (Победа или Поражение) -->
+    <div id="endScreen" class="hidden fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4">
+        <div class="max-w-lg w-full bg-zinc-950 border border-zinc-800 p-6 sm:p-8 rounded-lg text-center space-y-6 shadow-2xl">
+            <h2 id="endTitle" class="text-3xl sm:text-5xl font-bold glitch-text text-red-600">СМЕНА ОКОНЧЕНА</h2>
+            <p id="endSubtitle" class="text-sm sm:text-base text-zinc-300 leading-relaxed"></p>
+            
+            <div class="bg-zinc-900/80 border border-zinc-800 p-4 rounded text-left text-xs sm:text-sm space-y-2">
+                <div class="flex justify-between">
+                    <span class="text-zinc-400">Продержался времени:</span>
+                    <span id="statTime" class="text-white font-bold">00:00</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-zinc-400">Собрано предохранителей:</span>
+                    <span id="statFuses" class="text-amber-400 font-bold">0 / 5</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-zinc-400">Пережито аномалий:</span>
+                    <span id="statScares" class="text-red-400 font-bold">0</span>
+                </div>
+            </div>
+
+            <button id="restartBtn" class="w-full py-3 bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-white font-bold rounded transition">
+                ПОВТОРИТЬ СМЕНУ
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * ОБЪЕКТ-09: НОЧНАЯ СМЕНА
+         * Полноценный 10-минутный 3D Raycasting-хоррор с процедурным Web Audio API
+         * ============================================================================
+         */
+
+        // --- 1. ПРОЦЕДУРНЫЙ ЗВУКОВОЙ ДВИЖОК (WEB AUDIO API) ---
+        class HorrorAudioEngine {
+            constructor() {
+                this.ctx = null;
+                this.masterGain = null;
+                this.droneOsc1 = null;
+                this.droneOsc2 = null;
+                this.droneGain = null;
+                this.noiseNode = null;
+                this.noiseGain = null;
+                this.sirenOsc = null;
+                this.sirenGain = null;
+                this.isInitialized = false;
+                this.heartbeatTimer = 0;
+            }
+
+            init() {
+                if (this.isInitialized) return;
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioCtx();
+
+                this.masterGain = this.ctx.createGain();
+                this.masterGain.gain.value = 0.85;
+                this.masterGain.connect(this.ctx.destination);
+
+                // 1. Постоянный низкочастотный гул бункера (Ambient Drone)
+                this.droneGain = this.ctx.createGain();
+                this.droneGain.gain.value = 0.14;
+                const droneFilter = this.ctx.createBiquadFilter();
+                droneFilter.type = 'lowpass';
+                droneFilter.frequency.value = 110;
+
+                this.droneOsc1 = this.ctx.createOscillator();
+                this.droneOsc1.type = 'sawtooth';
+                this.droneOsc1.frequency.value = 41.2; // E1
+
+                this.droneOsc2 = this.ctx.createOscillator();
+                this.droneOsc2.type = 'triangle';
+                this.droneOsc2.frequency.value = 43.65; // F1 (жуткое биение частот)
+
+                this.droneOsc1.connect(droneFilter);
+                this.droneOsc2.connect(droneFilter);
+                droneFilter.connect(this.droneGain);
+                this.droneGain.connect(this.masterGain);
+
+                this.droneOsc1.start();
+                this.droneOsc2.start();
+
+                // 2. Генератор белого/розового шума (вентиляция и помехи)
+                const bufferSize = this.ctx.sampleRate * 2;
+                const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = noiseBuffer.getChannelData(0);
+                let lastOut = 0.0;
+                for (let i = 0; i < bufferSize; i++) {
+                    const white = Math.random() * 2 - 1;
+                    data[i] = (lastOut + (0.02 * white)) / 1.02;
+                    lastOut = data[i];
+                    data[i] *= 3.5;
+                }
+
+                this.noiseNode = this.ctx.createBufferSource();
+                this.noiseNode.buffer = noiseBuffer;
+                this.noiseNode.loop = true;
+
+                this.noiseFilter = this.ctx.createBiquadFilter();
+                this.noiseFilter.type = 'bandpass';
+                this.noiseFilter.frequency.value = 400;
+                this.noiseFilter.Q.value = 1.5;
+
+                this.noiseGain = this.ctx.createGain();
+                this.noiseGain.gain.value = 0.04;
+
+                this.noiseNode.connect(this.noiseFilter);
+                this.noiseFilter.connect(this.noiseGain);
+                this.noiseGain.connect(this.masterGain);
+                this.noiseNode.start();
+
+                this.isInitialized = true;
+            }
+
+            // Обновление фонового эмбиента в зависимости от напряжения и фазы
+            updateAmbient(tension, isSirenActive, staticLevel) {
+                if (!this.isInitialized) return;
+                const now = this.ctx.currentTime;
+                this.droneGain.gain.setTargetAtTime(0.12 + tension * 0.16, now, 0.2);
+                this.droneOsc2.frequency.setTargetAtTime(43.65 + tension * 4.5, now, 0.3);
+
+                // Помехи при близости монстра
+                this.noiseGain.gain.setTargetAtTime(0.03 + staticLevel * 0.25, now, 0.1);
+                this.noiseFilter.frequency.setTargetAtTime(350 + staticLevel * 1800, now, 0.1);
+
+                // Финальная сирена (последние 2 минуты)
+                if (isSirenActive && !this.sirenOsc) {
+                    this.sirenOsc = this.ctx.createOscillator();
+                    this.sirenGain = this.ctx.createGain();
+                    this.sirenOsc.type = 'sawtooth';
+                    this.sirenGain.gain.value = 0.07;
+
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 650;
+
+                    this.sirenOsc.connect(filter);
+                    filter.connect(this.sirenGain);
+                    this.sirenGain.connect(this.masterGain);
+                    this.sirenOsc.start();
+                }
+
+                if (this.sirenOsc) {
+                    const wave = Math.sin(now * 2.2);
+                    this.sirenOsc.frequency.setTargetAtTime(340 + wave * 140, now, 0.05);
+                }
+            }
+
+            stopSiren() {
+                if (this.sirenOsc) {
+                    try { this.sirenOsc.stop(); } catch (e) {}
+                    this.sirenOsc = null;
+                }
+            }
+
+            // Звук шагов игрока или монстра
+            playFootstep(isMonster = false, volume = 0.2) {
+                if (!this.isInitialized) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = isMonster ? 'sawtooth' : 'triangle';
+                const startFreq = isMonster ? 75 : 110;
+                osc.frequency.setValueAtTime(startFreq, now);
+                osc.frequency.exponentialRampToValueAtTime(28, now + 0.12);
+
+                gain.gain.setValueAtTime(volume, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now);
+                osc.stop(now + 0.15);
+            }
+
+            // Звук сердцебиения (двойной удар: тук-тук)
+            playHeartbeat(intensity = 0.5) {
+                if (!this.isInitialized) return;
+                const now = this.ctx.currentTime;
+                [0, 0.18].forEach((offset, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(idx === 0 ? 62 : 52, now + offset);
+                    osc.frequency.exponentialRampToValueAtTime(24, now + offset + 0.14);
+
+                    const vol = (idx === 0 ? 0.35 : 0.25) * intensity;
+                    gain.gain.setValueAtTime(vol, now + offset);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.15);
+
+                    osc.connect(gain);
+                    gain.connect(this.masterGain);
+                    osc.start(now + offset);
+                    osc.stop(now + offset + 0.16);
+                });
+            }
+
+            // Щелчок фонарика или подбора предмета
+            playClick(pitch = 600) {
+                if (!this.isInitialized) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(pitch, now);
+                osc.frequency.exponentialRampToValueAtTime(120, now + 0.04);
+
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            }
+
+            // Жуткий металлический скрежет / шепот вдалеке
+            playCreepyAmbience() {
+                if (!this.isInitialized) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const filter = this.ctx.createBiquadFilter();
+
+                osc.type = 'sawtooth';
+                const base = 180 + Math.random() * 240;
+                osc.frequency.setValueAtTime(base, now);
+                osc.frequency.linearRampToValueAtTime(base * 0.65, now + 1.4);
+
+                filter.type = 'bandpass';
+                filter.frequency.value = 900;
+                filter.Q.value = 8;
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.14, now + 0.4);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now);
+                osc.stop(now + 1.65);
+            }
+
+            // МИКРО-СКРИМЕР (резкий стук / вздох / всплеск)
+            playMicroScare() {
+                if (!this.isInitialized) return;
+                const now = this.ctx.currentTime;
+                // Резкий диссонансный аккорд + удар
+                [145, 154, 410, 622].forEach(freq => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(freq, now);
+                    osc.frequency.exponentialRampToValueAtTime(freq * 0.5, now + 0.45);
+
+                    gain.gain.setValueAtTime(0.22, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+
+                    osc.connect(gain);
+                    gain.connect(this.masterGain);
+                    osc.start(now);
+                    osc.stop(now + 0.52);
+                });
+            }
+
+            // ПОЛНОЦЕННЫЙ ЖЕСТКИЙ СКРИМЕР (пронзительный визг + саб-бас удар)
+            playFullJumpscare() {
+                if (!this.isInitialized) return;
+                const now = this.ctx.currentTime;
+
+                // 1. Саб-бас удар в грудь
+                const sub = this.ctx.createOscillator();
+                const subGain = this.ctx.createGain();
+                sub.type = 'sine';
+                sub.frequency.setValueAtTime(130, now);
+                sub.frequency.exponentialRampToValueAtTime(22, now + 0.9);
+                subGain.gain.setValueAtTime(0.95, now);
+                subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+                sub.connect(subGain);
+                subGain.connect(this.masterGain);
+                sub.start(now);
+                sub.stop(now + 1.15);
+
+                // 2. Диссонансный визг сущности
+                const freqs = [520, 554, 880, 932, 1480, 2150];
+                freqs.forEach((f, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = i % 2 === 0 ? 'sawtooth' : 'square';
+                    osc.frequency.setValueAtTime(f, now);
+                    osc.frequency.linearRampToValueAtTime(f * (1.15 - (i * 0.05)), now + 0.2);
+                    osc.frequency.exponentialRampToValueAtTime(f * 0.4, now + 1.3);
+
+                    gain.gain.setValueAtTime(0.28, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+
+                    osc.connect(gain);
+                    gain.connect(this.masterGain);
+                    osc.start(now);
+                    osc.stop(now + 1.4);
+                });
+            }
+        }
+
+        // --- 2. КАРТА БУНКЕРА (24x24) ---
+        // 0 = пусто, 1 = бетонная стена, 2 = ржавый металл с трубами, 3 = главный щиток реактора, 4 = закрытая дверь
+        const MAP_SIZE = 24;
+        const WORLD_MAP = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1],
+            [1,0,2,2,0,0,1,0,2,0,2,2,2,0,0,1,0,2,2,2,0,2,0,1],
+            [1,0,2,0,0,0,0,0,2,0,0,0,2,0,0,0,0,2,0,0,0,2,0,1],
+            [1,0,0,0,1,1,1,0,0,0,1,0,0,0,1,1,0,0,0,1,0,0,0,1],
+            [1,1,4,1,1,0,0,0,1,1,1,0,1,1,1,0,0,1,1,1,1,4,1,1],
+            [1,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,1],
+            [1,0,1,1,0,2,2,0,1,0,1,3,1,0,1,0,2,2,0,1,1,0,0,1],
+            [1,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,1],
+            [1,0,0,0,1,0,1,0,0,0,2,0,2,0,0,0,1,0,1,0,0,0,0,1],
+            [1,2,2,0,1,0,1,1,1,0,0,0,0,0,1,1,1,0,1,0,2,2,0,1],
+            [1,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,2,2,0,1,0,2,0,0,0,0,0,0,0,2,0,1,0,2,2,0,0,1],
+            [1,0,0,1,0,1,0,2,0,1,1,4,1,1,0,2,0,1,0,1,0,0,0,1],
+            [1,0,0,1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,1,0,1,0,1],
+            [1,1,0,1,1,1,0,1,0,1,0,0,0,1,0,1,0,1,1,1,0,1,0,1],
+            [1,0,0,0,0,0,0,1,0,0,0,2,0,0,0,1,0,0,0,0,0,0,0,1],
+            [1,0,2,0,1,1,0,1,1,0,2,2,2,0,1,1,0,1,1,0,2,0,0,1],
+            [1,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,1],
+            [1,0,1,1,1,0,1,1,0,1,0,0,0,1,0,1,1,0,1,1,1,0,0,1],
+            [1,0,0,0,0,0,0,0,0,1,0,2,0,1,0,0,0,0,0,0,0,0,0,1],
+            [1,0,2,2,2,0,1,0,0,0,0,0,0,0,0,1,0,2,2,2,0,2,0,1],
+            [1,0,0,0,0,0,1,0,0,1,0,0,0,1,0,1,0,0,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        // --- 3. ГЛОБАЛЬНОЕ СОСТОЯНИЕ ИГРЫ ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const ecgCanvas = document.getElementById('ecgCanvas');
+        const ecgCtx = ecgCanvas.getContext('2d');
+
+        const audio = new HorrorAudioEngine();
+
+        const state = {
+            running: false,
+            gameOver: false,
+            totalDuration: 600, // 10 минут (600 секунд) по умолчанию
+            timeLeft: 600,
+            elapsedTime: 0,
+            phase: 1,
+
+            // Игрок
+            player: {
+                x: 11.5,
+                y: 11.5,
+                dirX: 0,
+                dirY: -1,
+                planeX: 0.66,
+                planeY: 0,
+                speed: 2.6,
+                sprintSpeed: 4.3,
+                stamina: 100,
+                battery: 100,
+                flashlightOn: true,
+                flickerTimer: 0,
+                fuses: 0,
+                bpm: 72,
+                stepTimer: 0,
+                noiseLevel: 0
+            },
+
+            // Монстр («Сущность-09»)
+            monster: {
+                active: false,
+                x: 2.5,
+                y: 2.5,
+                speed: 1.55,
+                state: 'patrol', // patrol | stalk | hunt
+                targetX: 20.5,
+                targetY: 20.5,
+                stepTimer: 0,
+                visibleTimer: 0
+            },
+
+            // Предметы на карте (5 предохранителей + батарейки)
+            items: [],
+
+            // Скримеры и визуальные эффекты
+            jumpscare: {
+                active: false,
+                type: 'full', // 'full' | 'shadow' | 'glitch'
+                timer: 0,
+                duration: 0,
+                scareCount: 0,
+                nextRandomEvent: 25
+            },
+
+            // Ввод
+            keys: {},
+            showMinimap: false,
+            shakeIntensity: 0,
+            ecgPoints: new Array(70).fill(20),
+            ecgPhase: 0,
+            lastFrameTime: 0
+        };
+
+        // --- 4. ИНИЦИАЛИЗАЦИЯ ПРЕДМЕТОВ И КАРТЫ ---
+        function setupLevel() {
+            // Сброс дверей на карте
+            WORLD_MAP[5][2] = 4;
+            WORLD_MAP[5][21] = 4;
+            WORLD_MAP[13][11] = 4;
+
+            // Точки спавна предохранителей (5 штук в разных крыльях бункера)
+            const fuseSpots = [
+                { x: 2.5, y: 1.5 },
+                { x: 21.5, y: 2.5 },
+                { x: 2.5, y: 21.5 },
+                { x: 21.5, y: 21.5 },
+                { x: 11.5, y: 15.5 }
+            ];
+
+            // Точки батареек для фонарика
+            const batterySpots = [
+                { x: 7.5, y: 3.5 },
+                { x: 16.5, y: 3.5 },
+                { x: 5.5, y: 11.5 },
+                { x: 18.5, y: 11.5 },
+                { x: 6.5, y: 19.5 },
+                { x: 17.5, y: 19.5 },
+                { x: 11.5, y: 8.5 }
+            ];
+
+            state.items = [];
+            fuseSpots.forEach((pos, idx) => {
+                state.items.push({
+                    id: 'fuse_' + idx,
+                    type: 'fuse',
+                    x: pos.x,
+                    y: pos.y,
+                    collected: false
+                });
+            });
+
+            batterySpots.forEach((pos, idx) => {
+                state.items.push({
+                    id: 'bat_' + idx,
+                    type: 'battery',
+                    x: pos.x,
+                    y: pos.y,
+                    collected: false
+                });
+            });
+        }
+
+        // Показ всплывающего сообщения в HUD
+        let toastTimeout = null;
+        function showToast(text, duration = 3500) {
+            const el = document.getElementById('messageToast');
+            el.textContent = text;
+            el.classList.remove('hidden');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                el.classList.add('hidden');
+            }, duration);
+        }
+
+        // --- 5. ЗАПУСК СКРИМЕРОВ И ЖУТКИХ СОБЫТИЙ ---
+        function triggerJumpscare(type = 'full', duration = 1.35) {
+            state.jumpscare.active = true;
+            state.jumpscare.type = type;
+            state.jumpscare.timer = duration;
+            state.jumpscare.duration = duration;
+            state.jumpscare.scareCount++;
+
+            if (type === 'full') {
+                state.shakeIntensity = 28;
+                audio.playFullJumpscare();
+            } else if (type === 'shadow') {
+                state.shakeIntensity = 12;
+                audio.playMicroScare();
+            } else if (type === 'glitch') {
+                state.shakeIntensity = 8;
+                audio.playCreepyAmbience();
+            }
+        }
+
+        // --- 6. ОБНОВЛЕНИЕ ИГРОВОЙ ЛОГИКИ ---
+        function update(dt) {
+            if (!state.running || state.gameOver) return;
+
+            state.elapsedTime += dt;
+            state.timeLeft = Math.max(0, state.totalDuration - state.elapsedTime);
+
+            // Проверка победы по истечении 10 минут
+            if (state.timeLeft <= 0) {
+                endGame(true, "06:00 УТРА. Смена завершена. Гермодвери разблокированы — вы выбрались из бункера живым.");
+                return;
+            }
+
+            // Прогресс от 0.0 (начало) до 1.0 (конец 10-й минуты)
+            const progress = state.elapsedTime / state.totalDuration;
+            updatePhaseAndAtmosphere(progress, dt);
+            updatePlayer(dt);
+            updateMonster(dt, progress);
+            updateRandomHorrors(dt, progress);
+            updateUI(dt);
+        }
+
+        function updatePhaseAndAtmosphere(progress, dt) {
+            const badge = document.getElementById('phaseBadge');
+            let newPhase = 1;
+
+            if (progress < 0.2) {
+                newPhase = 1; // 10:00 - 08:00
+                badge.textContent = "ФАЗА I: ТИШИНА ВЕНТИЛЯЦИИ";
+                badge.className = "inline-block mt-2 px-2 py-0.5 text-[10px] bg-zinc-900 border border-zinc-700 text-zinc-400 rounded";
+                state.monster.active = false;
+            } else if (progress < 0.5) {
+                newPhase = 2; // 08:00 - 05:00
+                badge.textContent = "ФАЗА II: ШОРОХИ В ТЕМНОТЕ";
+                badge.className = "inline-block mt-2 px-2 py-0.5 text-[10px] bg-amber-950/70 border border-amber-700 text-amber-300 rounded";
+                if (!state.monster.active) {
+                    state.monster.active = true;
+                    audio.playCreepyAmbience();
+                    showToast("В глубине коридоров послышался тяжелый металлический скрежет...");
+                }
+            } else if (progress < 0.8) {
+                newPhase = 3; // 05:00 - 02:00
+                badge.textContent = "ФАЗА III: ОНО ИЩЕТ ВАС";
+                badge.className = "inline-block mt-2 px-2 py-0.5 text-[10px] bg-red-950/70 border border-red-700 text-red-300 rounded";
+                state.monster.active = true;
+            } else {
+                newPhase = 4; // 02:00 - 00:00
+                badge.textContent = "ФАЗА IV: КРИТИЧЕСКАЯ ТРЕВОГА";
+                badge.className = "inline-block mt-2 px-2 py-0.5 text-[10px] bg-red-700 border border-red-400 text-white font-bold animate-pulse rounded";
+                state.monster.active = true;
+            }
+
+            if (newPhase !== state.phase) {
+                state.phase = newPhase;
+                if (newPhase === 3) {
+                    showToast("ВНИМАНИЕ: Биологическая активность в секторе возросла!", 4000);
+                    triggerJumpscare('glitch', 0.8);
+                } else if (newPhase === 4) {
+                    showToast("АВАРИЙНЫЙ РЕЖИМ! Продержитесь последние 2 минуты или запустите реактор!", 5000);
+                }
+            }
+
+            // Расстояние до монстра
+            let distToMonster = 99;
+            if (state.monster.active) {
+                distToMonster = Math.hypot(state.monster.x - state.player.x, state.monster.y - state.player.y);
+            }
+
+            const proximityDanger = state.monster.active ? Math.max(0, 1 - distToMonster / 9) : 0;
+            const isSiren = (state.phase === 4);
+
+            audio.updateAmbient(Math.max(progress, proximityDanger), isSiren, proximityDanger);
+
+            // Визуальный шум VHS при приближении сущности
+            const vhsEl = document.getElementById('vhsNoise');
+            vhsEl.style.opacity = (0.04 + proximityDanger * 0.25).toFixed(2);
+
+            // Красная виньетка паники
+            const panicEl = document.getElementById('panicVignette');
+            const panicAlpha = Math.min(0.85, proximityDanger * 0.8 + (isSiren ? (Math.sin(state.elapsedTime * 6) * 0.15 + 0.15) : 0));
+            panicEl.style.boxShadow = `inset 0 0 130px rgba(180, 0, 0, ${panicAlpha.toFixed(2)})`;
+
+            // Обновление пульса (BPM)
+            const targetBpm = Math.round(70 + progress * 30 + proximityDanger * 75 + (state.player.stamina < 30 ? 20 : 0));
+            state.player.bpm += (targetBpm - state.player.bpm) * Math.min(1, dt * 2);
+
+            // Звук сердцебиения
+            audio.heartbeatTimer -= dt;
+            if (audio.heartbeatTimer <= 0) {
+                const interval = 60 / Math.max(60, state.player.bpm);
+                audio.heartbeatTimer = interval;
+                if (state.player.bpm > 92) {
+                    audio.playHeartbeat(Math.min(1, (state.player.bpm - 85) / 70));
+                }
+            }
+
+            // Тряска камеры
+            if (state.shakeIntensity > 0) {
+                state.shakeIntensity = Math.max(0, state.shakeIntensity - dt * 35);
+            }
+
+            // Таймер активного скримера
+            if (state.jumpscare.active) {
+                state.jumpscare.timer -= dt;
+                if (state.jumpscare.timer <= 0) {
+                    state.jumpscare.active = false;
+                }
+            }
+        }
+
+        function updatePlayer(dt) {
+            const p = state.player;
+            let moveForward = 0;
+            let moveStrafe = 0;
+
+            if (state.keys['KeyW'] || state.keys['ArrowUp']) moveForward += 1;
+            if (state.keys['KeyS'] || state.keys['ArrowDown']) moveForward -= 1;
+            if (state.keys['KeyD']) moveStrafe += 1;
+            if (state.keys['KeyA']) moveStrafe -= 1;
+
+            // Поворот стрелками влево/вправо
+            if (state.keys['ArrowLeft']) rotatePlayer(-2.1 * dt);
+            if (state.keys['ArrowRight']) rotatePlayer(2.1 * dt);
+
+            const isMoving = (moveForward !== 0 || moveStrafe !== 0);
+            const wantsSprint = (state.keys['ShiftLeft'] || state.keys['ShiftRight']) && isMoving && p.stamina > 5;
+
+            let currentSpeed = p.speed;
+            if (wantsSprint) {
+                currentSpeed = p.sprintSpeed;
+                p.stamina = Math.max(0, p.stamina - 24 * dt);
+                p.noiseLevel = 1.0;
+            } else {
+                p.stamina = Math.min(100, p.stamina + 14 * dt);
+                p.noiseLevel = isMoving ? 0.35 : 0.05;
+            }
+
+            if (isMoving) {
+                const len = Math.hypot(moveForward, moveStrafe);
+                const nf = moveForward / len;
+                const ns = moveStrafe / len;
+
+                const vx = (p.dirX * nf - p.dirY * ns) * currentSpeed * dt;
+                const vy = (p.dirY * nf + p.dirX * ns) * currentSpeed * dt;
+
+                // Коллизия со стенами с отступом
+                const margin = 0.25;
+                if (isWalkable(p.x + vx + Math.sign(vx) * margin, p.y)) p.x += vx;
+                if (isWalkable(p.x, p.y + vy + Math.sign(vy) * margin)) p.y += vy;
+
+                // Шаги игрока
+                p.stepTimer -= dt * (wantsSprint ? 1.6 : 1.0);
+                if (p.stepTimer <= 0) {
+                    p.stepTimer = 0.52;
+                    audio.playFootstep(false, wantsSprint ? 0.25 : 0.12);
+                }
+            }
+
+            // Расход батареи фонарика (полного заряда хватает примерно на 4.5 минуты непрерывного света)
+            if (p.flashlightOn && p.battery > 0) {
+                p.battery = Math.max(0, p.battery - 0.38 * dt);
+                if (p.battery === 0) {
+                    p.flashlightOn = false;
+                    audio.playClick(300);
+                    showToast("Батарея фонарика разряжена! Найдите запасные батарейки!");
+                }
+            }
+
+            // Мигание фонарика при низком заряде или при близости монстра
+            if (p.flickerTimer > 0) p.flickerTimer -= dt;
+            else if (p.flashlightOn && p.battery < 20 && Math.random() < 0.03) {
+                p.flickerTimer = 0.12;
+            }
+
+            // Автоматический подбор предметов при касании или проверка взаимодействия
+            checkProximityItems();
+        }
+
+        function isWalkable(x, y) {
+            const gx = Math.floor(x);
+            const gy = Math.floor(y);
+            if (gx < 0 || gy < 0 || gx >= MAP_SIZE || gy >= MAP_SIZE) return false;
+            return WORLD_MAP[gy][gx] === 0;
+        }
+
+        function rotatePlayer(angle) {
+            const p = state.player;
+            const oldDirX = p.dirX;
+            p.dirX = p.dirX * Math.cos(angle) - p.dirY * Math.sin(angle);
+            p.dirY = oldDirX * Math.sin(angle) + p.dirY * Math.cos(angle);
+            const oldPlaneX = p.planeX;
+            p.planeX = p.planeX * Math.cos(angle) - p.planeY * Math.sin(angle);
+            p.planeY = oldPlaneX * Math.sin(angle) + p.planeY * Math.cos(angle);
+        }
+
+        // Проверка предметов и интерактивных объектов перед игроком
+        function checkProximityItems() {
+            const p = state.player;
+            const promptEl = document.getElementById('interactPrompt');
+            let showPrompt = false;
+
+            // 1. Предметы рядом
+            for (const item of state.items) {
+                if (item.collected) continue;
+                const d = Math.hypot(item.x - p.x, item.y - p.y);
+                if (d < 0.85) {
+                    collectItem(item);
+                } else if (d < 1.8) {
+                    showPrompt = true;
+                    promptEl.textContent = item.type === 'fuse' ? "[E] Взять предохранитель" : "[E] Взять батарейку";
+                }
+            }
+
+            // 2. Проверка двери или главного реактора прямо перед взглядом
+            const checkX = Math.floor(p.x + p.dirX * 1.15);
+            const checkY = Math.floor(p.y + p.dirY * 1.15);
+            if (checkX >= 0 && checkY >= 0 && checkX < MAP_SIZE && checkY < MAP_SIZE) {
+                const tile = WORLD_MAP[checkY][checkX];
+                if (tile === 4) {
+                    showPrompt = true;
+                    promptEl.textContent = "[E] Открыть гермодверь";
+                } else if (tile === 3) {
+                    showPrompt = true;
+                    promptEl.textContent = p.fuses >= 5
+                        ? "[E] ЗАПУСТИТЬ ГЛАВНЫЙ РЕАКТОР (ПОБЕДА)"
+                        : `[E] Щиток реактора (нужно предохранителей: ${p.fuses}/5)`;
+                }
+            }
+
+            promptEl.classList.toggle('hidden', !showPrompt);
+        }
+
+        function collectItem(item) {
+            item.collected = true;
+            audio.playClick(850);
+            if (item.type === 'fuse') {
+                state.player.fuses++;
+                document.getElementById('fuseCount').textContent = state.player.fuses;
+                showToast(`Найден предохранитель (${state.player.fuses}/5)!`);
+
+                // Каждый найденный предохранитель немного злит сущность
+                if (state.player.fuses === 2 || state.player.fuses === 4) {
+                    triggerJumpscare('shadow', 0.45);
+                }
+            } else if (item.type === 'battery') {
+                state.player.battery = Math.min(100, state.player.battery + 45);
+                showToast("Подобрана литиевая батарея (+45% заряда фонарика).");
+            }
+        }
+
+        function interactAction() {
+            if (!state.running || state.gameOver) return;
+            const p = state.player;
+
+            // Попытка подобрать предмет в радиусе 2 метров
+            for (const item of state.items) {
+                if (!item.collected && Math.hypot(item.x - p.x, item.y - p.y) < 2.0) {
+                    collectItem(item);
+                    return;
+                }
+            }
+
+            // Взаимодействие с тайлом перед игроком
+            const checkX = Math.floor(p.x + p.dirX * 1.2);
+            const checkY = Math.floor(p.y + p.dirY * 1.2);
+            if (checkX >= 0 && checkY >= 0 && checkX < MAP_SIZE && checkY < MAP_SIZE) {
+                const tile = WORLD_MAP[checkY][checkX];
+                if (tile === 4) {
+                    WORLD_MAP[checkY][checkX] = 0;
+                    audio.playClick(220);
+                    showToast("Гермодверь со скрежетом открылась...");
+                    // Шанс микро-скримера при открытии двери
+                    if (state.phase >= 2 && Math.random() < 0.35) {
+                        triggerJumpscare('shadow', 0.4);
+                    }
+                } else if (tile === 3) {
+                    if (p.fuses >= 5) {
+                        endGame(true, "РЕАКТОР ЗАПУЩЕН! Аварийное освещение залило бункер, система защиты активирована. Вы выжили!");
+                    } else {
+                        audio.playClick(180);
+                        showToast(`Недостаточно предохранителей! Установлено ${p.fuses} из 5. Ищите в дальних отсеках.`);
+                    }
+                }
+            }
+        }
+
+        // --- 7. ИСКУССТВЕННЫЙ ИНТЕЛЛЕКТ МОНСТРА («СУЩНОСТЬ-09») ---
+        function updateMonster(dt, progress) {
+            const m = state.monster;
+            const p = state.player;
+            if (!m.active) return;
+
+            const dist = Math.hypot(p.x - m.x, p.y - m.y);
+
+            // Дальность обнаружения зависит от фонарика, шума бега и фазы игры
+            let detectRange = 4.5 + progress * 4.5;
+            if (p.flashlightOn && p.battery > 0) detectRange += 4.5;
+            if (p.noiseLevel > 0.7) detectRange += 4.0;
+            if (!p.flashlightOn && p.noiseLevel < 0.2) detectRange *= 0.55; // Стелс в темноте!
+
+            // В 4-й фазе монстр всегда знает примерное направление
+            if (state.phase === 4) detectRange = Math.max(detectRange, 13.0);
+
+            if (dist < detectRange) {
+                m.state = 'hunt';
+                m.targetX = p.x;
+                m.targetY = p.y;
+            } else if (m.state === 'hunt' && dist > detectRange + 3.5) {
+                m.state = 'patrol';
+                pickNewPatrolPoint();
+            }
+
+            // Скорость монстра растет со временем
+            const currentSpeed = (m.state === 'hunt' ? 2.15 : 1.35) + progress * 0.95;
+
+            // Направление движения к цели с обходом стен
+            let dx = m.targetX - m.x;
+            let dy = m.targetY - m.y;
+            const len = Math.hypot(dx, dy);
+
+            if (len < 0.8 && m.state === 'patrol') {
+                pickNewPatrolPoint();
+            } else if (len > 0.01) {
+                dx /= len;
+                dy /= len;
+
+                const stepX = dx * currentSpeed * dt;
+                const stepY = dy * currentSpeed * dt;
+
+                if (isWalkable(m.x + stepX, m.y)) {
+                    m.x += stepX;
+                } else {
+                    // Скольжение вдоль стены или выбор новой точки
+                    if (isWalkable(m.x, m.y + Math.sign(dy || 1) * currentSpeed * dt)) {
+                        m.y += Math.sign(dy || 1) * currentSpeed * dt;
+                    } else if (m.state === 'patrol') {
+                        pickNewPatrolPoint();
+                    }
+                }
+
+                if (isWalkable(m.x, m.y + stepY)) {
+                    m.y += stepY;
+                } else {
+                    if (isWalkable(m.x + Math.sign(dx || 1) * currentSpeed * dt, m.y)) {
+                        m.x += Math.sign(dx || 1) * currentSpeed * dt;
+                    }
+                }
+            }
+
+            // Тяжелые шаги монстра, слышимые на расстоянии
+            m.stepTimer -= dt * (m.state === 'hunt' ? 1.5 : 1.0);
+            if (m.stepTimer <= 0) {
+                m.stepTimer = 0.65;
+                if (dist < 14) {
+                    const vol = Math.max(0.02, (1 - dist / 14) * 0.45);
+                    audio.playFootstep(true, vol);
+                }
+            }
+
+            // Проверка поимки игрока -> ЖЕСТКИЙ СКРИМЕР И ПОРАЖЕНИЕ
+            if (dist < 0.68) {
+                triggerJumpscare('full', 1.6);
+                setTimeout(() => {
+                    endGame(false, "ОНО ДОБРАЛОСЬ ДО ВАС. Связь с оператором Объекта-09 потеряна навсегда.");
+                }, 1150);
+            }
+        }
+
+        function pickNewPatrolPoint() {
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const rx = 1 + Math.floor(Math.random() * (MAP_SIZE - 2));
+                const ry = 1 + Math.floor(Math.random() * (MAP_SIZE - 2));
+                if (WORLD_MAP[ry][rx] === 0) {
+                    state.monster.targetX = rx + 0.5;
+                    state.monster.targetY = ry + 0.5;
+                    return;
+                }
+            }
+        }
+
+        // --- 8. СЛУЧАЙНЫЕ МИКРО-СКРИМЕРЫ И ГАЛЛЮЦИНАЦИИ ---
+        function updateRandomHorrors(dt, progress) {
+            state.jumpscare.nextRandomEvent -= dt;
+            if (state.jumpscare.nextRandomEvent <= 0) {
+                // Чем ближе к финалу, тем чаще происходят аномалии
+                state.jumpscare.nextRandomEvent = Math.max(14, 38 - progress * 22 + Math.random() * 14);
+
+                const roll = Math.random();
+                if (roll < 0.38) {
+                    // Внезапная тень на полсекунды
+                    triggerJumpscare('shadow', 0.42);
+                } else if (roll < 0.72) {
+                    // Глитч камеры + сбой фонарика
+                    state.player.flickerTimer = 0.7;
+                    triggerJumpscare('glitch', 0.65);
+                } else {
+                    // Жуткий звук за спиной
+                    audio.playCreepyAmbience();
+                }
+            }
+        }
+
+        // --- 9. ОБНОВЛЕНИЕ HUD И ЭКГ ---
+        function updateUI(dt) {
+            // Таймер обратного отсчета 10:00 -> 00:00
+            const mins = Math.floor(state.timeLeft / 60);
+            const secs = Math.floor(state.timeLeft % 60);
+            const timerStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            const timerEl = document.getElementById('timerDisplay');
+            timerEl.textContent = timerStr;
+            if (state.timeLeft < 120) {
+                timerEl.classList.add('text-red-500');
+            }
+
+            // Игровые часы 00:00 -> 06:00
+            const progress = state.elapsedTime / state.totalDuration;
+            const totalGameMinutes = Math.floor(progress * 360);
+            const gh = Math.floor(totalGameMinutes / 60);
+            const gm = totalGameMinutes % 60;
+            document.getElementById('inGameClock').textContent = `ВРЕМЯ ОБЪЕКТА: ${String(gh).padStart(2, '0')}:${String(gm).padStart(2, '0')}`;
+
+            // Фонарик и выносливость
+            const p = state.player;
+            const bat = Math.round(p.battery);
+            document.getElementById('batteryText').textContent = `${bat}%`;
+            const batBar = document.getElementById('batteryBar');
+            batBar.style.width = `${bat}%`;
+            batBar.className = `h-full transition-all duration-150 ${bat < 25 ? 'bg-red-500' : 'bg-amber-400'}`;
+
+            const flashStatus = document.getElementById('flashlightStatus');
+            flashStatus.textContent = p.flashlightOn ? 'ФОНАРИК [F]: ВКЛ' : 'ФОНАРИК [F]: ВЫКЛ (СКРЫТНОСТЬ)';
+            flashStatus.className = p.flashlightOn ? 'text-amber-300 font-bold' : 'text-zinc-500 font-bold';
+
+            const stam = Math.round(p.stamina);
+            document.getElementById('staminaText').textContent = `${stam}%`;
+            document.getElementById('staminaBar').style.width = `${stam}%`;
+
+            // Пульс и отрисовка ЭКГ
+            const bpm = Math.round(p.bpm);
+            const bpmEl = document.getElementById('bpmDisplay');
+            bpmEl.innerHTML = `${bpm} <span class="text-xs font-normal">BPM</span>`;
+            bpmEl.className = `text-lg sm:text-xl font-bold ${bpm > 125 ? 'text-red-500' : (bpm > 95 ? 'text-amber-400' : 'text-emerald-400')}`;
+
+            drawECG(dt, bpm);
+        }
+
+        function drawECG(dt, bpm) {
+            const speed = (bpm / 60) * 1.8;
+            state.ecgPhase += dt * speed;
+            let val = 20;
+            const cycle = state.ecgPhase % 1;
+            if (cycle > 0.1 && cycle < 0.16) val = 4;
+            else if (cycle >= 0.16 && cycle < 0.22) val = 36;
+            else if (cycle >= 0.22 && cycle < 0.28) val = 14;
+            else val = 20 + (Math.random() - 0.5) * 1.5;
+
+            state.ecgPoints.push(val);
+            state.ecgPoints.shift();
+
+            ecgCtx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+            ecgCtx.fillRect(0, 0, ecgCanvas.width, ecgCanvas.height);
+
+            ecgCtx.strokeStyle = bpm > 125 ? '#ef4444' : (bpm > 95 ? '#f59e0b' : '#10b981');
+            ecgCtx.lineWidth = 1.6;
+            ecgCtx.beginPath();
+            for (let i = 0; i < state.ecgPoints.length; i++) {
+                const x = (i / (state.ecgPoints.length - 1)) * ecgCanvas.width;
+                const y = state.ecgPoints[i];
+                if (i === 0) ecgCtx.moveTo(x, y);
+                else ecgCtx.lineTo(x, y);
+            }
+            ecgCtx.stroke();
+        }
+
+        // --- 10. ПСЕВДО-3D RAYCASTING РЕНДЕРЕР И ОТРИСОВКА СКРИМЕРОВ ---
+        function render() {
+            const w = canvas.width;
+            const h = canvas.height;
+            const p = state.player;
+
+            ctx.save();
+
+            // Тряска камеры при скримерах
+            if (state.shakeIntensity > 0) {
+                const sx = (Math.random() - 0.5) * state.shakeIntensity;
+                const sy = (Math.random() - 0.5) * state.shakeIntensity;
+                ctx.translate(sx, sy);
+            }
+
+            // Потолок и пол (темный бетон)
+            ctx.fillStyle = '#050507';
+            ctx.fillRect(0, 0, w, h / 2);
+
+            const floorGrad = ctx.createLinearGradient(0, h / 2, 0, h);
+            floorGrad.addColorStop(0, '#040405');
+            floorGrad.addColorStop(1, '#141518');
+            ctx.fillStyle = floorGrad;
+            ctx.fillRect(0, h / 2, w, h / 2);
+
+            // Освещение фонарика (с учетом заряда и мигания)
+            const isLightActive = p.flashlightOn && p.battery > 0 && p.flickerTimer <= 0;
+            const batteryFactor = 0.5 + (p.battery / 100) * 0.5;
+            const isEmergencyRed = (state.phase === 4 && Math.sin(state.elapsedTime * 5) > 0.2);
+
+            // Z-буфер для корректной отрисовки спрайтов (предметов и монстра)
+            const zBuffer = new Array(w);
+
+            // Raycasting по вертикальным полосам экрана
+            const stepCols = w > 900 ? 2 : 1; // Оптимизация для больших экранов без потери качества
+            for (let x = 0; x < w; x += stepCols) {
+                const cameraX = 2 * x / w - 1;
+                const rayDirX = p.dirX + p.planeX * cameraX;
+                const rayDirY = p.dirY + p.planeY * cameraX;
+
+                let mapX = Math.floor(p.x);
+                let mapY = Math.floor(p.y);
+
+                const deltaDistX = Math.abs(1 / (rayDirX || 0.00001));
+                const deltaDistY = Math.abs(1 / (rayDirY || 0.00001));
+
+                let stepX, stepY, sideDistX, sideDistY;
+                if (rayDirX < 0) {
+                    stepX = -1;
+                    sideDistX = (p.x - mapX) * deltaDistX;
+                } else {
+                    stepX = 1;
+                    sideDistX = (mapX + 1.0 - p.x) * deltaDistX;
+                }
+                if (rayDirY < 0) {
+                    stepY = -1;
+                    sideDistY = (p.y - mapY) * deltaDistY;
+                } else {
+                    stepY = 1;
+                    sideDistY = (mapY + 1.0 - p.y) * deltaDistY;
+                }
+
+                let hit = 0;
+                let side = 0;
+                while (hit === 0) {
+                    if (sideDistX < sideDistY) {
+                        sideDistX += deltaDistX;
+                        mapX += stepX;
+                        side = 0;
+                    } else {
+                        sideDistY += deltaDistY;
+                        mapY += stepY;
+                        side = 1;
+                    }
+                    if (mapX < 0 || mapY < 0 || mapX >= MAP_SIZE || mapY >= MAP_SIZE) {
+                        hit = 1;
+                    } else if (WORLD_MAP[mapY][mapX] > 0) {
+                        hit = WORLD_MAP[mapY][mapX];
+                    }
+                }
+
+                const perpWallDist = (side === 0)
+                    ? (sideDistX - deltaDistX)
+                    : (sideDistY - deltaDistY);
+
+                for (let k = 0; k < stepCols && x + k < w; k++) {
+                    zBuffer[x + k] = perpWallDist;
+                }
+
+                const lineHeight = Math.floor(h / Math.max(0.05, perpWallDist));
+                const drawStart = Math.max(0, -lineHeight / 2 + h / 2);
+                const drawEnd = Math.min(h - 1, lineHeight / 2 + h / 2);
+
+                // Координата текстуры на стене для процедурных полос/плитки
+                let wallX = (side === 0) ? (p.y + perpWallDist * rayDirY) : (p.x + perpWallDist * rayDirX);
+                wallX -= Math.floor(wallX);
+
+                // Расчет освещенности: базовый мрак + конус фонарика в центре экрана
+                const coneFalloff = Math.max(0, 1 - Math.abs(cameraX) * 1.45);
+                let light = 0.04; // Почти полная темнота без света
+
+                if (isLightActive) {
+                    const distAtten = Math.max(0, 1 - perpWallDist / (11.5 * batteryFactor));
+                    light += distAtten * (0.25 + coneFalloff * 0.85);
+                } else {
+                    // Слабая адаптация глаз вблизи
+                    light += Math.max(0, 1 - perpWallDist / 2.6) * 0.14;
+                }
+
+                if (side === 1) light *= 0.78;
+
+                // Базовые цвета разных типов стен
+                let r = 68, g = 74, b = 82;
+                if (hit === 2) { r = 82; g = 60; b = 52; } // Ржавый металл
+                if (hit === 3) { r = 45; g = 115; b = 95; } // Щиток реактора
+                if (hit === 4) { r = 110; g = 85; b = 35; } // Гермодверь
+
+                // Процедурная фактура (швы бетона, решетки, индикаторы)
+                const texDetail = (Math.sin(wallX * Math.PI * 8) * 0.08);
+                light = Math.max(0, light + texDetail * light);
+
+                if (isEmergencyRed) {
+                    r = Math.min(255, r * light + 55 / Math.max(1, perpWallDist * 0.5));
+                    g *= light * 0.5;
+                    b *= light * 0.5;
+                } else {
+                    r *= light;
+                    g *= light;
+                    b *= light;
+                }
+
+                ctx.fillStyle = `rgb(${r | 0}, ${g | 0}, ${b | 0})`;
+                ctx.fillRect(x, drawStart, stepCols, drawEnd - drawStart);
+
+                // Светящаяся индикаторная лампа на главном реакторе (hit === 3)
+                if (hit === 3 && wallX > 0.35 && wallX < 0.65) {
+                    const lampY = h / 2;
+                    ctx.fillStyle = p.fuses >= 5 ? '#10b981' : '#f59e0b';
+                    ctx.fillRect(x, lampY - lineHeight * 0.06, stepCols, Math.max(2, lineHeight * 0.12));
+                }
+            }
+
+            // Отрисовка спрайтов (предметы + монстр)
+            renderSprites(w, h, zBuffer, isLightActive, batteryFactor);
+
+            // Мини-карта (если удерживается клавиша M)
+            if (state.showMinimap) {
+                renderMinimap();
+            }
+
+            // Отрисовка СКРИМЕРА поверх экрана
+            if (state.jumpscare.active) {
+                renderJumpscareOverlay(w, h);
+            }
+
+            ctx.restore();
+        }
+
+        function renderSprites(w, h, zBuffer, isLightActive, batteryFactor) {
+            const p = state.player;
+            const sprites = [];
+
+            // Собираем активные предметы
+            for (const item of state.items) {
+                if (!item.collected) {
+                    sprites.push({
+                        x: item.x,
+                        y: item.y,
+                        type: item.type,
+                        dist: Math.hypot(item.x - p.x, item.y - p.y)
+                    });
+                }
+            }
+
+            // Добавляем монстра, если он активен
+            if (state.monster.active) {
+                sprites.push({
+                    x: state.monster.x,
+                    y: state.monster.y,
+                    type: 'monster',
+                    dist: Math.hypot(state.monster.x - p.x, state.monster.y - p.y)
+                });
+            }
+
+            // Сортировка от дальних к ближним
+            sprites.sort((a, b) => b.dist - a.dist);
+
+            const invDet = 1.0 / (p.planeX * p.dirY - p.dirX * p.planeY);
+
+            for (const sp of sprites) {
+                const spriteX = sp.x - p.x;
+                const spriteY = sp.y - p.y;
+
+                const transformX = invDet * (p.dirY * spriteX - p.dirX * spriteY);
+                const transformY = invDet * (-p.planeY * spriteX + p.planeX * spriteY);
+
+                if (transformY <= 0.15) continue; // Позади игрока
+
+                const spriteScreenX = Math.floor((w / 2) * (1 + transformX / transformY));
+                const spriteHeight = Math.abs(Math.floor(h / transformY));
+                const spriteWidth = spriteHeight;
+
+                const drawStartY = Math.floor(-spriteHeight / 2 + h / 2);
+                const drawStartX = Math.floor(-spriteWidth / 2 + spriteScreenX);
+
+                // Проверяем, виден ли центр спрайта сквозь стены
+                const centerCol = Math.max(0, Math.min(w - 1, spriteScreenX));
+                if (transformY >= zBuffer[centerCol]) continue;
+
+                // Освещенность спрайта
+                const screenNorm = (spriteScreenX / w) * 2 - 1;
+                const inCone = Math.max(0, 1 - Math.abs(screenNorm) * 1.4);
+                let brightness = 0.08;
+                if (isLightActive) {
+                    brightness += Math.max(0, 1 - transformY / (11 * batteryFactor)) * (0.2 + inCone * 0.9);
+                } else {
+                    brightness += Math.max(0, 1 - transformY / 3.0) * 0.2;
+                }
+
+                if (sp.type === 'fuse') {
+                    // Светящийся сине-золотой предохранитель на полу
+                    const itemSize = spriteHeight * 0.28;
+                    const iy = h / 2 + spriteHeight * 0.22;
+                    ctx.fillStyle = `rgba(251, 191, 36, ${Math.min(1, brightness + 0.35)})`;
+                    ctx.fillRect(spriteScreenX - itemSize / 2, iy, itemSize, itemSize * 1.2);
+                    ctx.fillStyle = '#fef3c7';
+                    ctx.fillRect(spriteScreenX - itemSize / 4, iy + 2, itemSize / 2, itemSize * 0.3);
+                } else if (sp.type === 'battery') {
+                    // Зеленовато-белая батарейка
+                    const itemSize = spriteHeight * 0.24;
+                    const iy = h / 2 + spriteHeight * 0.25;
+                    ctx.fillStyle = `rgba(56, 189, 248, ${Math.min(1, brightness + 0.3)})`;
+                    ctx.fillRect(spriteScreenX - itemSize / 2, iy, itemSize * 0.8, itemSize);
+                } else if (sp.type === 'monster') {
+                    // ЖУТКИЙ СИЛУЭТ «СУЩНОСТИ-09» В КОРИДОРЕ
+                    drawMonsterSprite(spriteScreenX, drawStartY, spriteWidth, spriteHeight, brightness);
+                }
+            }
+        }
+
+        function drawMonsterSprite(cx, topY, w, h, brightness) {
+            ctx.save();
+            const alpha = Math.min(1, brightness + 0.25);
+
+            // Вытянутое искаженное тело из теней
+            ctx.fillStyle = `rgba(8, 5, 8, ${alpha})`;
+            ctx.beginPath();
+            ctx.ellipse(cx, topY + h * 0.52, w * 0.2, h * 0.44, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Длинные когтистые конечности
+            ctx.strokeStyle = `rgba(12, 8, 12, ${alpha})`;
+            ctx.lineWidth = Math.max(2, w * 0.04);
+            ctx.beginPath();
+            ctx.moveTo(cx - w * 0.15, topY + h * 0.32);
+            ctx.lineTo(cx - w * 0.34, topY + h * 0.78);
+            ctx.moveTo(cx + w * 0.15, topY + h * 0.32);
+            ctx.lineTo(cx + w * 0.34, topY + h * 0.78);
+            ctx.stroke();
+
+            // Бледная маска лица
+            const headY = topY + h * 0.22;
+            const headR = w * 0.12;
+            const faceLum = Math.floor(170 * brightness + 35);
+            ctx.fillStyle = `rgba(${faceLum}, ${faceLum - 15}, ${faceLum - 20}, ${alpha})`;
+            ctx.beginPath();
+            ctx.ellipse(cx, headY, headR * 0.85, headR * 1.15, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Провалы глаз с белыми точками зрачков (видны даже в темноте!)
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(cx - headR * 0.35, headY - headR * 0.15, headR * 0.24, 0, Math.PI * 2);
+            ctx.arc(cx + headR * 0.35, headY - headR * 0.15, headR * 0.24, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(cx - headR * 0.35, headY - headR * 0.15, Math.max(1, headR * 0.07), 0, Math.PI * 2);
+            ctx.arc(cx + headR * 0.35, headY - headR * 0.15, Math.max(1, headR * 0.07), 0, Math.PI * 2);
+            ctx.fill();
+
+            // Искаженный кричащий рот
+            ctx.fillStyle = '#1a0005';
+            ctx.beginPath();
+            ctx.ellipse(cx, headY + headR * 0.45, headR * 0.28, headR * 0.42, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        // --- 11. ПРОЦЕДУРНЫЙ СКРИМЕР НА ВЕСЬ ЭКРАН ---
+        function renderJumpscareOverlay(w, h) {
+            const js = state.jumpscare;
+
+            if (js.type === 'glitch') {
+                // Помехи и сдвиг полос
+                for (let i = 0; i < 18; i++) {
+                    const y = Math.random() * h;
+                    const bh = 4 + Math.random() * 25;
+                    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255, 0, 50, 0.25)' : 'rgba(255, 255, 255, 0.2)';
+                    ctx.fillRect(0, y, w, bh);
+                }
+                return;
+            }
+
+            if (js.type === 'shadow') {
+                // Мгновенная тень прямо перед лицом
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+                ctx.fillRect(0, 0, w, h);
+                drawScreamerFace(w * 0.5, h * 0.52, Math.min(w, h) * 0.35, 0.65);
+                return;
+            }
+
+            // ПОЛНОЦЕННЫЙ СКРИМЕР (инверсия вспышек + гигантское искаженное лицо)
+            const flash = Math.floor(state.elapsedTime * 30) % 2 === 0;
+            ctx.fillStyle = flash ? '#180004' : '#000000';
+            ctx.fillRect(0, 0, w, h);
+
+            const jitterX = (Math.random() - 0.5) * 35;
+            const jitterY = (Math.random() - 0.5) * 35;
+            const scale = 1.0 + (1 - js.timer / js.duration) * 0.35;
+
+            drawScreamerFace(w / 2 + jitterX, h / 2 + jitterY, Math.min(w, h) * 0.42 * scale, 1.0);
+        }
+
+        function drawScreamerFace(cx, cy, radius, alpha) {
+            ctx.save();
+            ctx.globalAlpha = alpha;
+
+            // Темный ореол вокруг головы
+            const grad = ctx.createRadialGradient(cx, cy, radius * 0.2, cx, cy, radius * 1.4);
+            grad.addColorStop(0, 'rgba(30, 0, 5, 0.95)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * 1.4, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Вытянутый череп / искаженная плоть
+            ctx.fillStyle = '#c8c2b8';
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, radius * 0.72, radius * 1.05, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Тени на скулах и лбу
+            ctx.strokeStyle = '#2a2424';
+            ctx.lineWidth = radius * 0.04;
+            ctx.beginPath();
+            ctx.moveTo(cx - radius * 0.45, cy - radius * 0.45);
+            ctx.lineTo(cx - radius * 0.15, cy - radius * 0.3);
+            ctx.moveTo(cx + radius * 0.45, cy - radius * 0.45);
+            ctx.lineTo(cx + radius * 0.15, cy - radius * 0.3);
+            ctx.stroke();
+
+            // Огромные черные глазницы
+            ctx.fillStyle = '#050505';
+            ctx.beginPath();
+            ctx.ellipse(cx - radius * 0.28, cy - radius * 0.16, radius * 0.19, radius * 0.24, -0.15, 0, Math.PI * 2);
+            ctx.ellipse(cx + radius * 0.28, cy - radius * 0.16, radius * 0.19, radius * 0.24, 0.15, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Безумные светящиеся зрачки
+            ctx.fillStyle = '#ff1e42';
+            ctx.beginPath();
+            ctx.arc(cx - radius * 0.26, cy - radius * 0.16, radius * 0.045, 0, Math.PI * 2);
+            ctx.arc(cx + radius * 0.26, cy - radius * 0.16, radius * 0.045, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Широко разорванная пасть с острыми зубами
+            ctx.fillStyle = '#120003';
+            ctx.beginPath();
+            ctx.ellipse(cx, cy + radius * 0.42, radius * 0.34, radius * 0.44, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Зубы
+            ctx.fillStyle = '#e5dec9';
+            const teethCount = 7;
+            for (let i = -3; i <= 3; i++) {
+                const tx = cx + i * (radius * 0.08);
+                // Верхний ряд
+                ctx.beginPath();
+                ctx.moveTo(tx - radius * 0.03, cy + radius * 0.04);
+                ctx.lineTo(tx + radius * 0.03, cy + radius * 0.04);
+                ctx.lineTo(tx, cy + radius * 0.22);
+                ctx.fill();
+                // Нижний ряд
+                ctx.beginPath();
+                ctx.moveTo(tx - radius * 0.03, cy + radius * 0.8);
+                ctx.lineTo(tx + radius * 0.03, cy + radius * 0.8);
+                ctx.lineTo(tx, cy + radius * 0.62);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        // Мини-схема бункера по клавише [M]
+        function renderMinimap() {
+            const size = 168;
+            const cell = size / MAP_SIZE;
+            const ox = 24;
+            const oy = canvas.height - size - 110;
+
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+            ctx.fillRect(ox - 4, oy - 4, size + 8, size + 8);
+
+            for (let y = 0; y < MAP_SIZE; y++) {
+                for (let x = 0; x < MAP_SIZE; x++) {
+                    const t = WORLD_MAP[y][x];
+                    if (t === 0) continue;
+                    ctx.fillStyle = t === 3 ? '#10b981' : (t === 4 ? '#f59e0b' : '#3f3f46');
+                    ctx.fillRect(ox + x * cell, oy + y * cell, cell, cell);
+                }
+            }
+
+            // Предохранители на схеме (сигнальные точки)
+            for (const item of state.items) {
+                if (!item.collected && item.type === 'fuse') {
+                    ctx.fillStyle = '#fbbf24';
+                    ctx.fillRect(ox + item.x * cell - 2, oy + item.y * cell - 2, 4, 4);
+                }
+            }
+
+            // Игрок
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(ox + state.player.x * cell, oy + state.player.y * cell, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // --- 12. УПРАВЛЕНИЕ И ЖИЗНЕННЫЙ ЦИКЛ ---
+        function startGame() {
+            audio.init();
+            if (audio.ctx && audio.ctx.state === 'suspended') {
+                audio.ctx.resume();
+            }
+
+            const isFastMode = document.getElementById('fastModeCheck').checked;
+            state.totalDuration = isFastMode ? 150 : 600; // 10 минут (600 сек) или 2.5 мин в тест-режиме
+            state.timeLeft = state.totalDuration;
+            state.elapsedTime = 0;
+            state.phase = 1;
+            state.running = true;
+            state.gameOver = false;
+
+            // Сброс игрока
+            Object.assign(state.player, {
+                x: 11.5, y: 11.5,
+                dirX: 0, dirY: -1,
+                planeX: 0.66, planeY: 0,
+                stamina: 100, battery: 100,
+                flashlightOn: true, fuses: 0, bpm: 72
+            });
+            document.getElementById('fuseCount').textContent = '0';
+
+            // Сброс монстра
+            Object.assign(state.monster, {
+                active: false, x: 2.5, y: 2.5, state: 'patrol'
+            });
+
+            state.jumpscare.active = false;
+            state.jumpscare.scareCount = 0;
+            state.jumpscare.nextRandomEvent = 22;
+
+            setupLevel();
+
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('endScreen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+
+            // Проверка на сенсорный экран
+            if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+                document.getElementById('mobileControls').classList.remove('hidden');
+            } else {
+                requestPointerLockSafe();
+            }
+
+            showToast("Смена началась. Фонарик [F], Взаимодействие [E], Карта [M].", 4500);
+            state.lastFrameTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function endGame(victory, reasonText) {
+            if (state.gameOver) return;
+            state.gameOver = true;
+            state.running = false;
+            audio.stopSiren();
+
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('mobileControls').classList.add('hidden');
+            const endEl = document.getElementById('endScreen');
+            endEl.classList.remove('hidden');
+
+            const titleEl = document.getElementById('endTitle');
+            titleEl.textContent = victory ? "ВЫ ВЫЖИЛИ" : "СМЕНА ПРЕРВАНА";
+            titleEl.className = `text-3xl sm:text-5xl font-bold glitch-text ${victory ? 'text-emerald-400' : 'text-red-600'}`;
+
+            document.getElementById('endSubtitle').textContent = reasonText;
+
+            const survivedMins = Math.floor(state.elapsedTime / 60);
+            const survivedSecs = Math.floor(state.elapsedTime % 60);
+            document.getElementById('statTime').textContent = `${String(survivedMins).padStart(2, '0')}:${String(survivedSecs).padStart(2, '0')}`;
+            document.getElementById('statFuses').textContent = `${state.player.fuses} / 5`;
+            document.getElementById('statScares').textContent = `${state.jumpscare.scareCount}`;
+        }
+
+        function gameLoop(now) {
+            if (!state.running) return;
+            const dt = Math.min(0.1, (now - state.lastFrameTime) / 1000);
+            state.lastFrameTime = now;
+
+            update(dt);
+            render();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function requestPointerLockSafe() {
+            try {
+                if (canvas.requestPointerLock) {
+                    canvas.requestPointerLock();
+                }
+            } catch (e) {}
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        // --- 13. ОБРАБОТЧИКИ СОБЫТИЙ (КЛАВИАТУРА, МЫШЬ, СЕНСОР) ---
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        window.addEventListener('keydown', (e) => {
+            state.keys[e.code] = true;
+            if (!state.running) return;
+
+            if (e.code === 'KeyF') {
+                if (state.player.battery > 0) {
+                    state.player.flashlightOn = !state.player.flashlightOn;
+                    audio.playClick(state.player.flashlightOn ? 650 : 420);
+                } else {
+                    showToast("Батарея разряжена!");
+                }
+            } else if (e.code === 'KeyE') {
+                interactAction();
+            } else if (e.code === 'KeyM') {
+                state.showMinimap = true;
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            state.keys[e.code] = false;
+            if (e.code === 'KeyM') {
+                state.showMinimap = false;
+            }
+        });
+
+        // Поворот мышью (Pointer Lock + запасной режим перетаскивания)
+        let isDragging = false;
+        let lastMouseX = 0;
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!state.running) return;
+            if (document.pointerLockElement !== canvas) {
+                requestPointerLockSafe();
+            } else {
+                interactAction();
+            }
+            isDragging = true;
+            lastMouseX = e.clientX;
+        });
+
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!state.running) return;
+            if (document.pointerLockElement === canvas) {
+                rotatePlayer(e.movementX * 0.0024);
+            } else if (isDragging) {
+                const dx = e.clientX - lastMouseX;
+                lastMouseX = e.clientX;
+                rotatePlayer(dx * 0.005);
+            }
+        });
+
+        // Мобильное управление (джойстик и обзор)
+        const moveZone = document.getElementById('moveZone');
+        const moveKnob = document.getElementById('moveKnob');
+        let moveTouchId = null;
+
+        moveZone.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const t = e.changedTouches[0];
+            moveTouchId = t.identifier;
+        });
+
+        moveZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (const t of e.changedTouches) {
+                if (t.identifier === moveTouchId) {
+                    const rect = moveZone.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    const dx = Math.max(-40, Math.min(40, t.clientX - cx));
+                    const dy = Math.max(-40, Math.min(40, t.clientY - cy));
+                    moveKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+
+                    state.keys['KeyW'] = dy < -12;
+                    state.keys['KeyS'] = dy > 12;
+                    state.keys['KeyA'] = dx < -12;
+                    state.keys['KeyD'] = dx > 12;
+                }
+            }
+        });
+
+        const resetMoveStick = () => {
+            moveTouchId = null;
+            moveKnob.style.transform = 'translate(0px, 0px)';
+            state.keys['KeyW'] = state.keys['KeyS'] = state.keys['KeyA'] = state.keys['KeyD'] = false;
+        };
+        moveZone.addEventListener('touchend', resetMoveStick);
+        moveZone.addEventListener('touchcancel', resetMoveStick);
+
+        const lookZone = document.getElementById('lookZone');
+        let lookLastX = 0;
+        lookZone.addEventListener('touchstart', (e) => {
+            lookLastX = e.changedTouches[0].clientX;
+        });
+        lookZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const curX = e.changedTouches[0].clientX;
+            rotatePlayer((curX - lookLastX) * 0.007);
+            lookLastX = curX;
+        });
+
+        document.getElementById('btnMobileInteract').addEventListener('click', interactAction);
+        document.getElementById('btnMobileFlash').addEventListener('click', () => {
+            if (state.player.battery > 0) {
+                state.player.flashlightOn = !state.player.flashlightOn;
+                audio.playClick(550);
+            }
+        });
+        const btnSprint = document.getElementById('btnMobileSprint');
+        btnSprint.addEventListener('touchstart', () => { state.keys['ShiftLeft'] = true; });
+        btnSprint.addEventListener('touchend', () => { state.keys['ShiftLeft'] = false; });
+
+        // Кнопки старта и рестарта
+        document.getElementById('startBtn').addEventListener('click', startGame);
+        document.getElementById('restartBtn').addEventListener('click', startGame);
+    </script>
+</body>
+</html>
